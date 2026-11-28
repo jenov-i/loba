@@ -117,6 +117,9 @@ CF_TURN_KEY_ID=ta-cle
 CF_TURN_API_TOKEN=ton-jeton
 ```
 
+> Cloudflare remplace le TURN local : si `TURN_URLS` pointe vers une adresse
+> privée, commente-la pour ne pas ralentir la collecte ICE.
+
 **coturn auto-hébergé** (machine avec IP publique) :
 
 ```dotenv

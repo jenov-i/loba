@@ -34,7 +34,10 @@ function hasTurn() {
  * le réseau local, mais pas depuis internet (4G, autre réseau).
  */
 function turnWarning() {
-  const { turnUrls } = config.ice;
+  const { turnUrls, cloudflare } = config.ice;
+  // Cloudflare Realtime TURN est public : aucun avertissement à afficher,
+  // même si un TURN local privé est encore listé dans TURN_URLS.
+  if (cloudflare.keyId && cloudflare.apiToken) return null;
   if (turnUrls.length === 0) return null;
   const isPrivate = (url) =>
     /^(?:turns?):(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|localhost)/.test(
