@@ -91,6 +91,10 @@ CF_TURN_API_TOKEN=ton-jeton-api
 3. Redémarre LOBA. Les identifiants sont générés à la demande (et mis en
    cache une heure) ; ils n'apparaissent jamais dans les fichiers publics.
 
+> Si `TURN_URLS` pointe encore vers une adresse **privée** (coturn local),
+> commente-la : elle ne sert qu'au réseau local et allonge la collecte ICE.
+> Cloudflare suffit pour tous les appels, y compris sur le même réseau.
+
 ### 2.4 Vérifier que le TURN est utilisé
 
 Au démarrage, LOBA affiche :
