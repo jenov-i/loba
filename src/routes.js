@@ -1,12 +1,3 @@
-// ---------------------------------------------------------------------------
-// API REST de LOBA.
-//
-// Toutes les routes commencent par /api.
-// Le navigateur utilise ces routes pour : se connecter, lister les
-// discussions, envoyer un message, envoyer un fichier, etc.
-// Les événements TEMPS RÉEL (nouveau message, appel...) passent par Socket.IO
-// et se trouvent dans src/sockets.js.
-// ---------------------------------------------------------------------------
 const crypto = require('node:crypto');
 const path = require('node:path');
 const express = require('express');
@@ -25,8 +16,6 @@ const AVATAR_COLORS = [
   '#ec4899', '#14b8a6', '#8b5cf6', '#f97316', '#22c55e',
 ];
 
-// Les fichiers sont gardés en mémoire puis envoyés à MinIO.
-// 25 Mo par défaut (variable MAX_UPLOAD_MB dans .env).
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: config.maxUploadBytes },
@@ -39,7 +28,6 @@ const MESSAGE_SELECT = `
   LEFT JOIN users u ON u.id = m.sender_id
 `;
 
-/** Vérifie que l'utilisateur appartient bien à la conversation. */
 async function getMembership(conversationId, userId) {
   return db.one(
     `SELECT * FROM conversation_members
@@ -48,7 +36,6 @@ async function getMembership(conversationId, userId) {
   );
 }
 
-/** Charge une conversation complète (avec ses membres) pour un utilisateur. */
 async function getConversation(conversationId, userId) {
   const conversation = await db.one(
     `SELECT c.* FROM conversations c
@@ -79,7 +66,6 @@ async function getConversation(conversationId, userId) {
   };
 }
 
-/** Insère un message et le renvoie au format utilisé par le navigateur. */
 async function insertMessage({ conversationId, senderId, kind, body, file }) {
   const row = await db.one(
     `INSERT INTO messages
@@ -106,7 +92,6 @@ async function insertMessage({ conversationId, senderId, kind, body, file }) {
   return publicMessage(withSender);
 }
 
-/** Envoie un message à tous les navigateurs de la conversation. */
 function emitMessage(io, conversationId, message) {
   io.to(`conv:${conversationId}`).emit('message:new', message);
 }
@@ -114,11 +99,6 @@ function emitMessage(io, conversationId, message) {
 module.exports = function createRoutes(io) {
   const router = express.Router();
 
-  // -------------------------------------------------------------------------
-  // AUTHENTIFICATION
-  // -------------------------------------------------------------------------
-
-  // Inscription
   router.post('/auth/register', async (req, res) => {
     const username = String(req.body.username || '').trim().toLowerCase();
     const displayName = String(req.body.displayName || '').trim();
@@ -158,7 +138,6 @@ module.exports = function createRoutes(io) {
     }
   });
 
-  // Connexion
   router.post('/auth/login', async (req, res) => {
     const username = String(req.body.username || '').trim().toLowerCase();
     const password = String(req.body.password || '');
@@ -173,25 +152,16 @@ module.exports = function createRoutes(io) {
     res.json({ user: publicUser(user) });
   });
 
-  // Déconnexion
   router.post('/auth/logout', async (req, res) => {
     await auth.deleteSession(req);
     auth.clearSessionCookie(res);
     res.json({ ok: true });
   });
 
-  // Utilisateur connecté
   router.get('/me', auth.requireAuth, (req, res) => {
     res.json({ user: publicUser(req.user) });
   });
 
-  // -------------------------------------------------------------------------
-  // APPELS : serveurs ICE (STUN + TURN)
-  //
-  // Le navigateur appelle cette route avant de créer son Peer. Les
-  // identifiants TURN restent ainsi côté serveur (ils ne sont pas dans les
-  // fichiers JavaScript publics).
-  // -------------------------------------------------------------------------
   router.get('/ice-servers', auth.requireAuth, async (req, res) => {
     res.json({
       iceServers: await ice.iceServersFor(req.user.id),
@@ -199,9 +169,6 @@ module.exports = function createRoutes(io) {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // UTILISATEURS
-  // -------------------------------------------------------------------------
   router.get('/users', auth.requireAuth, async (req, res) => {
     const search = String(req.query.q || '').trim();
     const rows = await db.many(
@@ -219,9 +186,6 @@ module.exports = function createRoutes(io) {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // CONVERSATIONS
-  // -------------------------------------------------------------------------
   router.get('/conversations', auth.requireAuth, async (req, res) => {
     const conversations = await db.many(
       `SELECT c.id, c.type, c.name, c.created_at, cm.last_read_at,
@@ -296,7 +260,6 @@ module.exports = function createRoutes(io) {
     });
   });
 
-  // Créer une discussion privée ou un groupe
   router.post('/conversations', auth.requireAuth, async (req, res) => {
     const type = req.body.type === 'group' ? 'group' : 'direct';
     const client = await db.pool.connect();
@@ -315,7 +278,6 @@ module.exports = function createRoutes(io) {
           throw Object.assign(new Error('Utilisateur introuvable.'), { status: 404 });
         }
 
-        // Une seule discussion privée par paire d'utilisateurs.
         const existing = await client.query(
           `SELECT c.id
            FROM conversations c
@@ -390,7 +352,6 @@ module.exports = function createRoutes(io) {
 
       await client.query('COMMIT');
 
-      // Les sockets des membres rejoignent la "room" de la conversation.
       const members = await db.many(
         'SELECT user_id FROM conversation_members WHERE conversation_id = $1',
         [conversation.id]
@@ -415,14 +376,12 @@ module.exports = function createRoutes(io) {
     }
   });
 
-  // Détail d'une conversation
   router.get('/conversations/:id', auth.requireAuth, async (req, res) => {
     const conversation = await getConversation(Number(req.params.id), req.user.id);
     if (!conversation) return res.status(404).json({ error: 'Conversation introuvable.' });
     res.json({ conversation });
   });
 
-  // Historique des messages
   router.get('/conversations/:id/messages', auth.requireAuth, async (req, res) => {
     const conversationId = Number(req.params.id);
     if (!(await getMembership(conversationId, req.user.id))) {
@@ -447,7 +406,6 @@ module.exports = function createRoutes(io) {
     });
   });
 
-  // Envoyer un message texte
   router.post('/conversations/:id/messages', auth.requireAuth, async (req, res) => {
     const conversationId = Number(req.params.id);
     if (!(await getMembership(conversationId, req.user.id))) {
@@ -471,7 +429,6 @@ module.exports = function createRoutes(io) {
     res.status(201).json({ message });
   });
 
-  // Envoyer un fichier ou un message vocal
   router.post(
     '/conversations/:id/upload',
     auth.requireAuth,
@@ -516,7 +473,6 @@ module.exports = function createRoutes(io) {
     }
   );
 
-  // Télécharger / écouter un fichier (après vérification des droits)
   router.get('/files/:messageId', auth.requireAuth, async (req, res) => {
     const message = await db.one('SELECT * FROM messages WHERE id = $1', [
       Number(req.params.messageId),
@@ -539,8 +495,7 @@ module.exports = function createRoutes(io) {
     }
 
     const mime = message.file_mime || '';
-    // Les images sont affichées dans le chat. Le SVG reste en téléchargement :
-    // un SVG peut contenir du JavaScript, on ne l'affiche donc pas "inline".
+
     const safeImage = /^image\/(png|jpe?g|gif|webp|avif)$/i.test(mime);
     const inline =
       message.kind === 'voice' ||
@@ -563,7 +518,6 @@ module.exports = function createRoutes(io) {
     stream.pipe(res);
   });
 
-  // Marquer une conversation comme lue
   router.post('/conversations/:id/read', auth.requireAuth, async (req, res) => {
     await db.query(
       `UPDATE conversation_members SET last_read_at = now()
@@ -573,9 +527,6 @@ module.exports = function createRoutes(io) {
     res.json({ ok: true });
   });
 
-  // -------------------------------------------------------------------------
-  // ERREURS
-  // -------------------------------------------------------------------------
   router.use((error, req, res, next) => {
     if (error instanceof multer.MulterError) {
       if (error.code === 'LIMIT_FILE_SIZE') {

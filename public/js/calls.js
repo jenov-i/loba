@@ -1,14 +1,3 @@
-// ---------------------------------------------------------------------------
-// Appels audio / vidéo avec PeerJS.
-//
-// Rappel important :
-//   - Socket.IO transporte les INVITATIONS (sonnerie, accepter, raccrocher).
-//   - PeerJS/WebRTC transporte le SON et L'IMAGE, directement entre navigateurs.
-//
-// Un appel de groupe utilise une topologie "maillée" (mesh) : chaque
-// participant est connecté directement à chacun des autres. C'est parfait
-// pour 2 à 4 personnes. Au-delà, il faudrait un serveur SFU (voir la doc).
-// ---------------------------------------------------------------------------
 import { state, activeConversation, conversationTitle } from './state.js';
 import { api } from './api.js';
 import {
@@ -27,8 +16,6 @@ const els = {};
 let incomingTimeout = null;
 let retryCount = 0;
 
-// Utilisé si la route /api/ice-servers est indisponible : STUN public seul.
-// Dans ce cas, les appels entre deux réseaux différents peuvent échouer.
 const FALLBACK_ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -36,10 +23,6 @@ const FALLBACK_ICE_SERVERS = [
 
 let iceServersPromise = null;
 let turnConfigured = true;
-
-// ===========================================================================
-// INITIALISATION
-// ===========================================================================
 
 export function initCalls() {
   els.callScreen = $('#callScreen');
@@ -63,7 +46,6 @@ export function initCalls() {
   els.muteBtn.addEventListener('click', toggleMute);
   els.cameraBtn.addEventListener('click', toggleCamera);
 
-  // Cliquer sur l'indicateur de signalisation permet de réessayer.
   $('#peerStatus').addEventListener('click', () => {
     if (!state.peerId) initPeer().catch(() => {});
   });
@@ -81,10 +63,6 @@ export function setPeerStatus(ok, detail = '') {
     : detail || 'Signalisation en cours…';
 }
 
-/**
- * Récupère les serveurs STUN/TURN auprès du serveur.
- * Les identifiants TURN sont ainsi configurables sans toucher au code.
- */
 async function loadIceServers() {
   if (!iceServersPromise) {
     iceServersPromise = (async () => {
@@ -110,12 +88,9 @@ async function loadIceServers() {
 
 let peerPromise = null;
 
-/** Crée (une seule fois) l'objet Peer de PeerJS. */
 export function initPeer() {
   if (state.peer && !state.peer.destroyed) return Promise.resolve(state.peer);
 
-  // Deux appels simultanés (clic + événement serveur) ne doivent pas créer
-  // deux Peer distincts.
   if (!peerPromise) {
     peerPromise = createPeer().finally(() => {
       peerPromise = null;
@@ -181,19 +156,14 @@ async function createPeer() {
         try {
           peer.reconnect();
         } catch {
-          // On ignore : le prochain appel recréera un Peer.
+
         }
       }
     });
 
-    // Appel média entrant (une fois l'appel accepté).
     peer.on('call', onIncomingMedia);
   });
 }
-
-// ===========================================================================
-// LANCER UN APPEL
-// ===========================================================================
 
 export async function startCall(kind) {
   const conversation = activeConversation();
@@ -241,14 +211,12 @@ export async function startCall(kind) {
       }
       call.id = response.callId;
 
-      // L'utilisateur a raccroché avant la réponse du serveur.
       if (call.cancelled) {
         state.socket.emit('call:end', { callId: call.id });
         cleanupCall();
         return;
       }
 
-      // Personne ne répond au bout de 45 secondes.
       call.answerTimeout = setTimeout(() => {
         if (state.call !== call) return;
         toast("Personne n'a répondu.");
@@ -261,7 +229,6 @@ export async function startCall(kind) {
   );
 }
 
-/** Demande l'accès au micro (et à la caméra pour un appel vidéo). */
 async function getUserMedia(kind) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Ton navigateur ne supporte pas les appels WebRTC.");
@@ -286,12 +253,8 @@ async function getUserMedia(kind) {
   }
 }
 
-// ===========================================================================
-// APPEL ENTRANT
-// ===========================================================================
-
 export function handleIncomingCall(payload) {
-  // Déjà en communication : on signale "occupé".
+
   if (state.call || state.incomingCall) {
     state.socket.emit('call:decline', { callId: payload.callId });
     return;
@@ -331,7 +294,6 @@ async function acceptIncomingCall() {
   stopSounds();
   closeModal('incomingCallModal');
 
-  // S'assurer que PeerJS est prêt avant d'annoncer notre identifiant.
   if (!state.peerId) {
     try {
       await initPeer();
@@ -380,7 +342,6 @@ async function acceptIncomingCall() {
         return;
       }
 
-      // On appelle tous les participants déjà présents.
       for (const participant of response.participants || []) {
         addParticipant(
           call,
@@ -408,10 +369,6 @@ function declineIncomingCall() {
   }
 }
 
-// ===========================================================================
-// ÉVÉNEMENTS SERVEUR (appelés depuis app.js)
-// ===========================================================================
-
 export function handleCallPeerJoined(payload) {
   const call = state.call;
   if (!call) return;
@@ -425,15 +382,12 @@ export function handleCallPeerJoined(payload) {
   setCallStatus('En communication');
   renderCallUI();
 
-  // En appel privé, l'appelant reçoit l'acceptation : c'est le participant
-  // qui accepte qui lance la connexion WebRTC, donc on attend son appel.
 }
 
 export function handleCallPeerLeft(payload) {
   const call = state.call;
   if (!call || call.id !== payload.callId) return;
 
-  // Le serveur envoie l'identifiant utilisateur ; on retrouve le peerId.
   const participant = [...call.participants.values()].find(
     (p) => p.userId === payload.userId
   );
@@ -468,11 +422,6 @@ export function handleCallDeclined(payload) {
   if (!call.isGroup) cleanupCall();
 }
 
-// ===========================================================================
-// MÉDIA (PeerJS)
-// ===========================================================================
-
-/** Appel WebRTC entrant : on répond avec notre flux local. */
 function onIncomingMedia(mediaConnection) {
   const call = state.call;
   if (!call || !call.localStream) {
@@ -495,7 +444,6 @@ function registerConnection(call, connection, peerId) {
   const participant = call.participants.get(peerId);
   if (!participant) return;
 
-  // Évite les doubles connexions si les deux côtés appellent en même temps.
   if (participant.connection) {
     connection.close();
     return;
@@ -509,13 +457,10 @@ function registerConnection(call, connection, peerId) {
     renderCallUI();
   });
 
-  // Si l'ICE échoue, le son et l'image ne passeront jamais : on explique
-  // clairement la cause au lieu de laisser un chrono qui tourne dans le vide.
   connection.on('iceStateChanged', (iceState) => {
     if (iceState === 'failed') warnMediaBlocked(call);
   });
 
-  // Filet de sécurité : aucun flux reçu au bout de 20 secondes.
   clearTimeout(participant.mediaTimeout);
   participant.mediaTimeout = setTimeout(() => {
     if (!participant.stream) warnMediaBlocked(call);
@@ -533,7 +478,6 @@ function registerConnection(call, connection, peerId) {
   });
 }
 
-/** Prévient une seule fois que le média ne peut pas passer. */
 function warnMediaBlocked(call) {
   if (call.mediaWarningShown) return;
   call.mediaWarningShown = true;
@@ -545,10 +489,6 @@ function warnMediaBlocked(call) {
   );
 }
 
-// ===========================================================================
-// AFFICHAGE DE L'APPEL
-// ===========================================================================
-
 function createCall({ id, conversationId, kind, isGroup, role, title }) {
   return {
     id,
@@ -558,7 +498,7 @@ function createCall({ id, conversationId, kind, isGroup, role, title }) {
     role,
     title,
     localStream: null,
-    participants: new Map(), // peerId -> participant
+    participants: new Map(),
     startedAt: null,
     timerId: null,
     answerTimeout: null,
@@ -633,7 +573,6 @@ function renderCallUI() {
     })
     .join('');
 
-  // Attache les flux aux balises <video>/<audio> qui viennent d'être créées.
   for (const participant of participants) {
     const tile = els.videoGrid.querySelector(
       `[data-peer-id="${CSS.escape(participant.peerId)}"]`
@@ -667,10 +606,6 @@ function startTimer(call) {
   els.callTimer.textContent = '00:00';
 }
 
-// ===========================================================================
-// CONTRÔLES
-// ===========================================================================
-
 function toggleMute() {
   const call = state.call;
   if (!call?.localStream) return;
@@ -702,7 +637,7 @@ function endCall() {
       callId: call.id,
     });
   } else {
-    // L'invitation n'a pas encore reçu de réponse : on annule dès qu'elle arrive.
+
     call.cancelled = true;
   }
   cleanupCall();
@@ -722,7 +657,7 @@ function cleanupCall() {
       try {
         participant.connection?.close();
       } catch {
-        // ignore
+
       }
     }
     call.localStream?.getTracks().forEach((track) => track.stop());

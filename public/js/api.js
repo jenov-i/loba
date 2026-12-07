@@ -1,7 +1,3 @@
-// ---------------------------------------------------------------------------
-// Petit client HTTP pour parler à l'API du serveur.
-// ---------------------------------------------------------------------------
-
 async function request(url, options = {}) {
   const response = await fetch(url, {
     credentials: 'same-origin',
@@ -12,7 +8,7 @@ async function request(url, options = {}) {
   try {
     data = await response.json();
   } catch {
-    // Certaines réponses n'ont pas de JSON (ex: téléchargement de fichier).
+
   }
 
   if (!response.ok) {

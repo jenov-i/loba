@@ -1,24 +1,9 @@
-// ---------------------------------------------------------------------------
-// Socket.IO : le "temps réel".
-//
-// Socket.IO maintient une connexion permanente (WebSocket) entre le
-// navigateur et le serveur. C'est grâce à elle que :
-//   - les messages arrivent instantanément ;
-//   - on voit "X est en train d'écrire" ;
-//   - la sonnerie d'un appel retentit chez l'autre personne.
-//
-// Important : la vidéo et l'audio des appels NE passent PAS par ici.
-// Ils passent directement de navigateur à navigateur via WebRTC/PeerJS.
-// Socket.IO sert uniquement à échanger les "invitations" d'appel.
-// ---------------------------------------------------------------------------
 const crypto = require('node:crypto');
 const db = require('./db');
 const auth = require('./auth');
 const state = require('./state');
 const { publicUser } = require('./serialize');
 
-// Appels en cours, en mémoire : callId -> objet appel.
-// (L'historique des appels est aussi écrit dans la table SQL "calls".)
 const calls = new Map();
 
 function findCallForConversation(conversationId) {
@@ -57,9 +42,7 @@ function removeParticipant(io, call, userId) {
 }
 
 module.exports = function initSockets(io) {
-  // -------------------------------------------------------------------------
-  // Authentification de la connexion Socket.IO
-  // -------------------------------------------------------------------------
+
   io.use(async (socket, next) => {
     try {
       const user = await auth.userFromSocket(socket);
@@ -77,9 +60,6 @@ module.exports = function initSockets(io) {
 
     socket.join(`user:${user.id}`);
 
-    // On rejoint une "room" par conversation pour recevoir ses messages.
-    // Les nouvelles conversations rejoignent leur room via socketsJoin()
-    // dans la route POST /api/conversations : socket.rooms reste donc à jour.
     const conversations = await db.many(
       'SELECT conversation_id FROM conversation_members WHERE user_id = $1',
       [user.id]
@@ -91,9 +71,6 @@ module.exports = function initSockets(io) {
     await db.query('UPDATE users SET last_seen = now() WHERE id = $1', [user.id]);
     io.emit('presence:update', { userId: user.id, online: true });
 
-    // -----------------------------------------------------------------------
-    // "X est en train d'écrire..."
-    // -----------------------------------------------------------------------
     socket.on('typing', (payload = {}) => {
       const conversationId = Number(payload.conversationId);
       if (!socket.rooms.has(`conv:${conversationId}`)) return;
@@ -106,9 +83,6 @@ module.exports = function initSockets(io) {
       });
     });
 
-    // -----------------------------------------------------------------------
-    // APPELS : invitation
-    // -----------------------------------------------------------------------
     socket.on('call:invite', async (payload = {}, ack = () => {}) => {
       try {
         const conversationId = Number(payload.conversationId);
@@ -199,9 +173,6 @@ module.exports = function initSockets(io) {
       }
     });
 
-    // -----------------------------------------------------------------------
-    // APPELS : acceptation
-    // -----------------------------------------------------------------------
     socket.on('call:accept', async (payload = {}, ack = () => {}) => {
       try {
         const call = calls.get(String(payload.callId || ''));
@@ -216,7 +187,6 @@ module.exports = function initSockets(io) {
         const peerId = String(payload.peerId || '');
         if (!peerId) return ack({ ok: false, error: 'Identité WebRTC manquante.' });
 
-        // Participants déjà présents : le nouvel arrivant va les appeler.
         const existing = [...call.participants.entries()]
           .filter(([userId]) => userId !== user.id)
           .map(([userId, p]) => ({
@@ -252,9 +222,6 @@ module.exports = function initSockets(io) {
       }
     });
 
-    // -----------------------------------------------------------------------
-    // APPELS : refus
-    // -----------------------------------------------------------------------
     socket.on('call:decline', async (payload = {}) => {
       const call = calls.get(String(payload.callId || ''));
       if (!call) return;
@@ -265,13 +232,9 @@ module.exports = function initSockets(io) {
         displayName: user.display_name,
       });
 
-      // Pour un appel privé, le refus termine l'appel.
       if (!call.isGroup) await finishCall(io, call, 'declined');
     });
 
-    // -----------------------------------------------------------------------
-    // APPELS : quitter (utile en groupe, l'appel continue pour les autres)
-    // -----------------------------------------------------------------------
     socket.on('call:leave', async (payload = {}) => {
       const call = calls.get(String(payload.callId || ''));
       if (!call) return;
@@ -285,18 +248,12 @@ module.exports = function initSockets(io) {
       }
     });
 
-    // -----------------------------------------------------------------------
-    // APPELS : raccrocher / terminer pour tout le monde
-    // -----------------------------------------------------------------------
     socket.on('call:end', async (payload = {}) => {
       const call = calls.get(String(payload.callId || ''));
       if (!call) return;
       await finishCall(io, call);
     });
 
-    // -----------------------------------------------------------------------
-    // Déconnexion (fermeture de l'onglet, perte réseau...)
-    // -----------------------------------------------------------------------
     socket.on('disconnect', async () => {
       const callId = socket.data.callId;
       const call = callId ? calls.get(callId) : null;

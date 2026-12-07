@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------------
-// Petites fonctions de mise en forme des données avant envoi au navigateur.
-// On évite ainsi d'envoyer le hash du mot de passe ou des colonnes inutiles.
-// ---------------------------------------------------------------------------
-
 function publicUser(row) {
   if (!row) return null;
   return {

@@ -1,14 +1,3 @@
-// ---------------------------------------------------------------------------
-// Authentification : mots de passe, sessions et cookies.
-//
-// Principe (volontairement simple) :
-// 1. À l'inscription, le mot de passe est transformé en "hash" avec bcrypt.
-//    On ne stocke JAMAIS le mot de passe en clair.
-// 2. À la connexion, on crée un jeton aléatoire stocké dans la table sessions.
-// 3. Ce jeton est envoyé au navigateur dans un cookie httpOnly.
-//    httpOnly = le JavaScript de la page ne peut pas le lire (protection XSS).
-// 4. À chaque requête, on lit le cookie pour retrouver l'utilisateur.
-// ---------------------------------------------------------------------------
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const cookie = require('cookie');
@@ -39,7 +28,7 @@ function cookieOptions() {
   return {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.useHttps, // le cookie ne circule qu'en HTTPS
+    secure: config.useHttps,
     maxAge: SESSION_MS,
     path: '/',
   };
@@ -68,7 +57,6 @@ function tokenFromCookieHeader(header) {
   return cookies[config.sessionCookieName] || null;
 }
 
-/** Retrouve l'utilisateur à partir du cookie de la requête HTTP. */
 async function userFromRequest(req) {
   const token = tokenFromCookieHeader(req.headers.cookie);
   if (!token) return null;
@@ -83,7 +71,6 @@ async function userFromRequest(req) {
   return row || null;
 }
 
-/** Même chose, mais pour une connexion Socket.IO. */
 async function userFromSocket(socket) {
   const token = tokenFromCookieHeader(socket.handshake.headers.cookie);
   if (!token) return null;
@@ -97,7 +84,6 @@ async function userFromSocket(socket) {
   );
 }
 
-/** Middleware Express : bloque les routes si l'utilisateur n'est pas connecté. */
 async function requireAuth(req, res, next) {
   try {
     const user = await userFromRequest(req);

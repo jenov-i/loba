@@ -1,11 +1,4 @@
-// ---------------------------------------------------------------------------
-// État en mémoire du serveur : qui est connecté en ce moment ?
-//
-// Un même utilisateur peut avoir plusieurs onglets ouverts : on garde donc
-// l'ensemble de ses sockets. Il est "en ligne" tant qu'il en reste au moins un.
-// ---------------------------------------------------------------------------
-
-const onlineSockets = new Map(); // userId -> Set<socketId>
+const onlineSockets = new Map();
 
 function addSocket(userId, socketId) {
   if (!onlineSockets.has(userId)) onlineSockets.set(userId, new Set());
@@ -18,7 +11,7 @@ function removeSocket(userId, socketId) {
   sockets.delete(socketId);
   if (sockets.size === 0) {
     onlineSockets.delete(userId);
-    return true; // l'utilisateur vient de passer hors ligne
+    return true;
   }
   return false;
 }

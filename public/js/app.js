@@ -1,10 +1,3 @@
-// ---------------------------------------------------------------------------
-// Point d'entrée du navigateur.
-//
-// 1. Demande au serveur si un utilisateur est déjà connecté (cookie).
-// 2. Sinon, affiche l'écran de connexion / inscription.
-// 3. Une fois connecté : charge les discussions, ouvre Socket.IO et PeerJS.
-// ---------------------------------------------------------------------------
 import { api } from './api.js';
 import { state } from './state.js';
 import {
@@ -37,30 +30,23 @@ import {
 } from './calls.js';
 import { unlockAudio } from './sounds.js';
 
-// ---------------------------------------------------------------------------
-// DÉMARRAGE
-// ---------------------------------------------------------------------------
 async function boot() {
   initAppUi();
 
-  // Déverrouille l'audio dès le premier clic (nécessaire pour la sonnerie).
   document.addEventListener('pointerdown', unlockAudio, { once: true });
 
   try {
     const { user } = await api.get('/api/me');
     await startApp(user);
   } catch {
-    // Pas connecté : on laisse l'écran de connexion.
+
     $('#authScreen').hidden = false;
     $('#app').hidden = true;
   }
 }
 
-// ---------------------------------------------------------------------------
-// CONNEXION / INSCRIPTION
-// ---------------------------------------------------------------------------
 function initAuthUi() {
-  // Onglets
+
   document.querySelectorAll('[data-auth-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       document
@@ -111,9 +97,6 @@ function initAuthUi() {
   });
 }
 
-// ---------------------------------------------------------------------------
-// DÉMARRAGE DE L'APPLICATION CONNECTÉE
-// ---------------------------------------------------------------------------
 async function startApp(user) {
   state.me = user;
 
@@ -142,9 +125,6 @@ async function startApp(user) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// SOCKET.IO
-// ---------------------------------------------------------------------------
 function connectSocket() {
   const socket = io({ withCredentials: true });
   state.socket = socket;
@@ -158,7 +138,6 @@ function connectSocket() {
     toast('Connexion temps réel impossible. Recharge la page.', 'error');
   });
 
-  // Chat
   socket.on('message:new', handleIncomingMessage);
   socket.on('typing', (payload) =>
     showTyping(payload.conversationId, payload.displayName, payload.isTyping)
@@ -167,7 +146,6 @@ function connectSocket() {
     loadConversations().catch(() => {});
   });
 
-  // Présence
   socket.on('presence:update', ({ userId, online }) => {
     const user = state.users.find((u) => u.id === userId);
     if (user) user.online = online;
@@ -182,7 +160,6 @@ function connectSocket() {
     if (state.activeId) renderHeader();
   });
 
-  // Appels
   socket.on('call:incoming', handleIncomingCall);
   socket.on('call:peer-joined', handleCallPeerJoined);
   socket.on('call:peer-left', handleCallPeerLeft);
@@ -190,9 +167,6 @@ function connectSocket() {
   socket.on('call:declined', handleCallDeclined);
 }
 
-// ---------------------------------------------------------------------------
-// INTERFACE (modales, déconnexion...)
-// ---------------------------------------------------------------------------
 let appUiReady = false;
 
 function initAppUi() {
@@ -200,7 +174,6 @@ function initAppUi() {
   if (appUiReady) return;
   appUiReady = true;
 
-  // Fermeture des modales
   document.querySelectorAll('[data-close-modal]').forEach((button) => {
     button.addEventListener('click', () => closeModal(button.dataset.closeModal));
   });
@@ -219,7 +192,6 @@ function initAppUi() {
     }
   });
 
-  // --- Nouvelle discussion ---
   $('#newChatBtn').addEventListener('click', async () => {
     try {
       await loadUsers();
@@ -238,14 +210,12 @@ function initAppUi() {
     debounce((event) => fillUserLists(event.target.value), 150)
   );
 
-  // Clic sur un utilisateur = créer une discussion privée
   $('#newChatModal').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-start-chat]');
     if (!button) return;
     await createDirectConversation(Number(button.dataset.startChat));
   });
 
-  // Création d'un groupe
   $('#groupForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     const name = $('#groupName').value.trim();
@@ -272,7 +242,6 @@ function initAppUi() {
     }
   });
 
-  // --- Déconnexion ---
   $('#logoutBtn').addEventListener('click', async () => {
     try {
       state.socket?.disconnect();
@@ -296,8 +265,7 @@ async function createDirectConversation(userId) {
       type: 'direct',
       userId,
     });
-    // Le serveur renvoie { conversation } pour une nouvelle discussion
-    // et { conversationId } lorsqu'elle existait déjà.
+
     const conversationId = data.conversationId ?? data.conversation?.id;
     if (!conversationId) throw new Error('Réponse inattendue du serveur.');
     closeModal('newChatModal');
@@ -308,5 +276,4 @@ async function createDirectConversation(userId) {
   }
 }
 
-// C'est parti !
 boot();

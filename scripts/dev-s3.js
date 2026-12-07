@@ -1,16 +1,5 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// Serveur S3 de développement (solution de secours sans Docker / MinIO).
-//
-//   npm run s3
-//
-// Il expose une API compatible S3 sur http://localhost:9000, exactement comme
-// MinIO. LOBA utilise le SDK MinIO : le code ne change pas, seules les
-// identifiants changent (S3RVER / S3RVER).
-//
-// ⚠️  Ce serveur est prévu pour tester en local. Pour un vrai déploiement,
-//     utilise MinIO (voir docker-compose.yml) ou un autre service S3.
-// ---------------------------------------------------------------------------
+
 const path = require('node:path');
 const fs = require('node:fs');
 const S3rver = require('s3rver');

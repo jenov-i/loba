@@ -1,25 +1,7 @@
-// ---------------------------------------------------------------------------
-// Serveurs ICE fournis aux navigateurs pour les appels WebRTC.
-//
-// Deux familles de serveurs :
-//   - STUN : permet de découvrir son adresse publique (gratuit, sans relais) ;
-//   - TURN : relaie le son et l'image quand la connexion directe est
-//     impossible (deux réseaux différents, 4G, NAT d'entreprise...).
-//
-// Les identifiants TURN ne sont JAMAIS écrits dans les fichiers statiques :
-// le navigateur les demande à GET /api/ice-servers, après authentification.
-//
-// Trois modes, par ordre de priorité :
-//   1. Cloudflare Realtime TURN (CF_TURN_KEY_ID + CF_TURN_API_TOKEN) ;
-//   2. coturn avec identifiants éphémères (TURN_URLS + TURN_SECRET) ;
-//   3. coturn avec identifiants fixes (TURN_URLS + TURN_USERNAME/TURN_CREDENTIAL).
-// ---------------------------------------------------------------------------
 const crypto = require('node:crypto');
 const config = require('./config');
 
-// Réponse de l'API Cloudflare mise en cache (les identifiants sont partagés
-// par tous les utilisateurs et valables une heure).
-let cloudflareCache = null; // { expiresAt, iceServers }
+let cloudflareCache = null;
 
 function hasTurn() {
   const { turnUrls, cloudflare } = config.ice;
@@ -29,14 +11,9 @@ function hasTurn() {
   );
 }
 
-/**
- * Signale les TURN configurés sur une adresse privée : ils fonctionnent sur
- * le réseau local, mais pas depuis internet (4G, autre réseau).
- */
 function turnWarning() {
   const { turnUrls, cloudflare } = config.ice;
-  // Cloudflare Realtime TURN est public : aucun avertissement à afficher,
-  // même si un TURN local privé est encore listé dans TURN_URLS.
+
   if (cloudflare.keyId && cloudflare.apiToken) return null;
   if (turnUrls.length === 0) return null;
   const isPrivate = (url) =>
@@ -48,7 +25,6 @@ function turnWarning() {
     : null;
 }
 
-/** Identifiants TURN éphémères, compatibles coturn --use-auth-secret. */
 function ephemeralTurnCredentials(userId) {
   const { turnSecret, turnTtlSeconds } = config.ice;
   const username = `${Math.floor(Date.now() / 1000) + turnTtlSeconds}:${userId}`;
@@ -59,7 +35,6 @@ function ephemeralTurnCredentials(userId) {
   return { username, credential };
 }
 
-/** Serveurs ICE "classiques" (STUN + TURN configurés dans .env). */
 function staticIceServers(userId) {
   const { stunUrls, turnUrls, turnUsername, turnCredential, turnSecret } = config.ice;
 
@@ -80,10 +55,6 @@ function staticIceServers(userId) {
   return iceServers;
 }
 
-/**
- * Demande des identifiants TURN à Cloudflare Realtime.
- * Documentation : https://developers.cloudflare.com/realtime/turn/
- */
 async function cloudflareIceServers() {
   const { keyId, apiToken } = config.ice.cloudflare;
   if (!keyId || !apiToken) return [];
@@ -123,8 +94,7 @@ async function cloudflareIceServers() {
     const iceServers = generated
       .filter((server) => server && server.urls)
       .map((server) => {
-        // Cloudflare ajoute parfois un port 53, que les navigateurs bloquent :
-        // il provoquerait une attente inutile pendant la collecte ICE.
+
         const urls = (Array.isArray(server.urls) ? server.urls : [server.urls])
           .filter((url) => !/:53(?:\?|$)/.test(url));
         return {
@@ -136,7 +106,7 @@ async function cloudflareIceServers() {
       .filter((server) => server.urls && server.urls.length > 0);
 
     if (iceServers.length > 0) {
-      // Marge de sécurité : on renouvelle 5 minutes avant l'expiration.
+
       const ttlMs = Math.max(300, config.ice.turnTtlSeconds - 300) * 1000;
       cloudflareCache = { expiresAt: Date.now() + ttlMs, iceServers };
     }
@@ -147,11 +117,9 @@ async function cloudflareIceServers() {
   }
 }
 
-/** Liste complète des serveurs ICE pour un utilisateur donné. */
 async function iceServersFor(userId) {
   const iceServers = staticIceServers(userId);
 
-  // On ajoute Cloudflare en complément : si l'un échoue, l'autre peut passer.
   const cloudflare = await cloudflareIceServers();
   iceServers.push(...cloudflare);
 

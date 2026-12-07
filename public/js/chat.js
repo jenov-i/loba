@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------------
-// Gestion du chat : liste des discussions, messages, fichiers, vocaux.
-//
-// Ce fichier ne s'occupe PAS des appels (voir calls.js).
-// ---------------------------------------------------------------------------
 import { api } from './api.js';
 import {
   state,
@@ -28,7 +23,6 @@ const els = {};
 let typingTimer = null;
 let typingSendTimeout = null;
 
-// Enregistrement vocal
 let recorder = null;
 let recChunks = [];
 let recStartedAt = 0;
@@ -37,7 +31,6 @@ let recStream = null;
 let recCancelled = false;
 let recConversationId = null;
 
-// Lecteur audio unique (un seul vocal à la fois)
 let voiceAudio = null;
 let voiceUi = null;
 
@@ -60,7 +53,6 @@ export function initChat() {
   els.typingBar = $('#typingBar');
   els.typingText = $('#typingText');
 
-  // --- Envoi de message ---
   els.send.addEventListener('click', sendMessage);
   els.input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -70,7 +62,6 @@ export function initChat() {
   });
   els.input.addEventListener('input', onTyping);
 
-  // --- Fichiers ---
   els.attach.addEventListener('click', () => els.fileInput.click());
   els.fileInput.addEventListener('change', () => {
     const file = els.fileInput.files?.[0];
@@ -78,15 +69,12 @@ export function initChat() {
     if (file) uploadFile(file, 'file');
   });
 
-  // --- Vocal ---
   els.record.addEventListener('click', startRecording);
   $('#recCancel').addEventListener('click', cancelRecording);
   $('#recSend').addEventListener('click', sendRecording);
 
-  // --- Clic sur un message (lecture des vocaux) ---
   els.messages.addEventListener('click', onMessagesClick);
 
-  // --- Recherche / filtres ---
   $('#searchInput').addEventListener('input', (event) => {
     state.search = event.target.value.trim().toLowerCase();
     renderConversations();
@@ -101,22 +89,16 @@ export function initChat() {
     renderConversations();
   });
 
-  // --- Retour (mobile) ---
   $('#backBtn').addEventListener('click', () => {
     $('#app').classList.remove('chat-open');
   });
 
-  // --- Nouvelle discussion depuis la liste vide ---
   els.list.addEventListener('click', (event) => {
     const button = event.target.closest('[data-conversation-id]');
     if (!button) return;
     selectConversation(Number(button.dataset.conversationId));
   });
 }
-
-// ===========================================================================
-// LISTE DES DISCUSSIONS
-// ===========================================================================
 
 export async function loadConversations() {
   const { conversations } = await api.get('/api/conversations');
@@ -196,10 +178,6 @@ function updateDocumentTitle() {
   );
   document.title = total > 0 ? `(${total}) LOBA` : 'LOBA — Messagerie et appels';
 }
-
-// ===========================================================================
-// OUVERTURE D'UNE DISCUSSION
-// ===========================================================================
 
 export async function selectConversation(conversationId) {
   state.activeId = conversationId;
@@ -294,13 +272,9 @@ async function markRead(conversationId) {  const conversation = state.conversati
   try {
     await api.post(`/api/conversations/${conversationId}/read`);
   } catch {
-    // Silencieux : le compteur sera recalculé au prochain chargement.
+
   }
 }
-
-// ===========================================================================
-// AFFICHAGE DES MESSAGES
-// ===========================================================================
 
 export function renderMessages({ keepPosition = false } = {}) {
   const conversation = activeConversation();
@@ -485,16 +459,11 @@ function stopVoice() {
   }
 }
 
-// ===========================================================================
-// RÉCEPTION D'UN MESSAGE
-// ===========================================================================
-
 export function handleIncomingMessage(message) {
   const conversation = state.conversations.find(
     (c) => c.id === message.conversationId
   );
 
-  // Conversation inconnue (premier message d'une nouvelle discussion)
   if (!conversation) {
     loadConversations().then(() => {
       const updated = state.conversations.find((c) => c.id === message.conversationId);
@@ -515,7 +484,6 @@ export function handleIncomingMessage(message) {
   const isActive = state.activeId === conversation.id;
   const list = state.messages.get(conversation.id) || [];
 
-  // Anti-doublon : le message peut arriver par Socket.IO ET par la réponse HTTP.
   if (!list.some((m) => m.id === message.id)) {
     list.push(message);
     state.messages.set(conversation.id, list);
@@ -539,10 +507,6 @@ export function handleIncomingMessage(message) {
   renderConversations();
 }
 
-// ===========================================================================
-// ENVOI DE MESSAGES
-// ===========================================================================
-
 async function sendMessage() {
   const conversation = activeConversation();
   const body = els.input.value.trim();
@@ -561,7 +525,7 @@ async function sendMessage() {
     handleIncomingMessage(message);
   } catch (error) {
     toast(error.message, 'error');
-    els.input.value = body; // on rend le texte à l'utilisateur
+    els.input.value = body;
   }
 }
 
@@ -570,7 +534,6 @@ async function uploadFile(file, kind, durationMs = null, conversationId = null) 
     state.conversations.find((c) => c.id === conversationId) || activeConversation();
   if (!conversation) return;
 
-  // Limite côté navigateur (le serveur vérifie aussi).
   if (file.size > 25 * 1024 * 1024) {
     toast('Fichier trop volumineux (25 Mo maximum).', 'error');
     return;
@@ -593,9 +556,8 @@ async function uploadFile(file, kind, durationMs = null, conversationId = null) 
   }
 }
 
-// --- Indicateur "en train d'écrire" ---
 function onTyping() {
-  // Ajuste la hauteur de la zone de saisie
+
   els.input.style.height = 'auto';
   els.input.style.height = `${Math.min(els.input.scrollHeight, 130)}px`;
 
@@ -635,10 +597,6 @@ export function showTyping(conversationId, displayName, isTyping) {
     }, 3000);
   }
 }
-
-// ===========================================================================
-// MESSAGES VOCAUX (enregistrement)
-// ===========================================================================
 
 async function startRecording() {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
@@ -695,7 +653,7 @@ async function startRecording() {
 
   recInterval = setInterval(() => {
     els.recTimer.textContent = formatDuration(Date.now() - recStartedAt);
-    // Limite de sécurité : 3 minutes
+
     if (Date.now() - recStartedAt > 3 * 60 * 1000) recorder.stop();
   }, 200);
 }
@@ -710,10 +668,6 @@ function sendRecording() {
   if (!recorder) return;
   recorder.stop();
 }
-
-// ===========================================================================
-// UTILISATEURS (modale "nouvelle discussion")
-// ===========================================================================
 
 export async function loadUsers() {
   const { users } = await api.get('/api/users');

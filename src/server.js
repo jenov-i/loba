@@ -1,14 +1,3 @@
-// ---------------------------------------------------------------------------
-// Point d'entrée du serveur.
-//
-// Il fait 4 choses :
-//   1. prépare la base PostgreSQL (tables) et le bucket MinIO ;
-//   2. crée le serveur HTTPS (Express + API + fichiers statiques) ;
-//   3. y branche Socket.IO (temps réel) et PeerJS (signalisation des appels) ;
-//   4. écoute sur le port 3000.
-//
-// Lancement :  npm start
-// ---------------------------------------------------------------------------
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
@@ -26,11 +15,10 @@ const { createPeerServer } = require('./peer-server');
 const ice = require('./ice');
 
 async function main() {
-  // 1. Dépendances externes ------------------------------------------------
+
   await db.init();
   await storage.init();
 
-  // 2. Application Express -------------------------------------------------
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
@@ -38,14 +26,12 @@ async function main() {
   const publicDir = path.join(__dirname, '..', 'public');
   app.use(express.static(publicDir, { extensions: ['html'] }));
 
-  // La bibliothèque PeerJS est servie localement (pas de CDN).
   app.get('/vendor/peerjs.min.js', (req, res) => {
     res.sendFile(
       path.join(__dirname, '..', 'node_modules', 'peerjs', 'dist', 'peerjs.min.js')
     );
   });
 
-  // 3. Serveur HTTP ou HTTPS ----------------------------------------------
   let server;
   if (config.useHttps) {
     const { keyPath, certPath } = ensureCertificates(config.certDir);
@@ -63,7 +49,6 @@ async function main() {
     );
   }
 
-  // 4. Temps réel : Socket.IO + PeerJS ------------------------------------
   const io = new Server(server, {
     maxHttpBufferSize: 1e6,
     cors: { origin: true, credentials: true },
@@ -71,15 +56,12 @@ async function main() {
   initSockets(io);
   createPeerServer(app, server);
 
-  // 5. API REST (après Socket.IO pour que /socket.io soit déjà branché) ----
   app.use('/api', createRoutes(io));
 
-  // 6. Page d'accueil ------------------------------------------------------
   app.get('/', (req, res) => {
     res.sendFile(path.join(publicDir, 'index.html'));
   });
 
-  // 7. Démarrage -----------------------------------------------------------
   await new Promise((resolve) => server.listen(config.port, '0.0.0.0', resolve));
 
   const scheme = config.useHttps ? 'https' : 'http';
@@ -116,7 +98,6 @@ async function main() {
   }
   console.log('');
 
-  // 8. Arrêt propre (Ctrl+C) ----------------------------------------------
   const shutdown = async () => {
     console.log('\nArrêt du serveur...');
     io.close();
